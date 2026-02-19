@@ -1,0 +1,300 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "910cefaf-52c5-4116-ac9f-133b1b43439e",
+      "name": "New Lead Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        -144
+      ],
+      "webhookId": "62ac4e7f-d6ac-4b53-beac-acb667912a8d"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"success\", \n  \"message\": \"Call initiated\",\n  \"leadId\": \"{{ $('New Lead Webhook').item.json.leadId }}\"\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "c0c3e8a7-fed4-4819-8ef2-d5f6b1026d61",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        368,
+        -208
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.vapi.ai/call",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpMultipleHeadersAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"assistantId\": \"69cd4fa1-3253-47f8-a226-2c5c77938471\",\n  \"phoneNumberId\": \"ecb7d7d7-2374-4887-80cf-be8f189f9c17\",\n  \"customer\": {\n    \"number\": \"{{ $json.body.phone }}\",\n    \"name\": \"{{ $json.body.name }}\"\n  },\n  \"assistantOverrides\": {\n    \"metadata\": {\n      \"leadId\": \"{{ $json.body.leadId }}\",\n      \"email\": \"{{ $json.body.email }}\"\n    }\n  }\n} ",
+        "options": {}
+      },
+      "id": "1ab89434-871e-4c07-8fa4-5d8907d76dd7",
+      "name": "Trigger Vapi Call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        368,
+        -48
+      ],
+      "credentials": {
+        "httpMultipleHeadersAuth": {
+          "id": "XjpLpyRKJtZzANVm",
+          "name": "Vapi Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://quixotic-dachshund-394.convex.site/webhook/call-status",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"leadId\": \"{{ $json.assistantOverrides.metadata.leadId }}\",\n  \"vapiCallId\": \"{{ $json.id }}\",\n  \"status\": \"initiated\"\n}",
+        "options": {}
+      },
+      "id": "7d1f3d43-fda4-4560-8303-c2e119055e5e",
+      "name": "Update Convex - Call Initiated",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vapi-call-ended",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "e56231e1-09c2-443b-895d-a5d5981a6f14",
+      "name": "Vapi Call Ended Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        208
+      ],
+      "webhookId": "e884f4da-155d-4199-ac00-86a574fa88a8"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.body.message.type }}",
+              "rightValue": "end-of-call-report",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ac12713e-8748-44d8-ab3b-baa1666bba5d",
+      "name": "If Call Ended",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        352,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const geminiResponse = $input.first().json;\nconst vapiData = $('If Call Ended').first().json;\n\n// Parse Gemini response (strip markdown code fences if present)\nlet analysis;\ntry {\n  let text = geminiResponse.content.parts[0].text;\n  text = text.replace(/^```json\\s*/i, '').replace(/```\\s*$/, '').trim();\n  analysis = JSON.parse(text);\n} catch (e) {\n  analysis = {\n    summary: 'Unable to analyze transcript',\n    sentiment: 'neutral',\n    interestLevel: 'medium',\n    requirements: [],\n    insights: []\n  };\n}\n\n// Exact paths from the confirmed Vapi webhook structure\nconst msg = vapiData.body.message;\nconst leadId = msg.call.assistantOverrides.metadata.leadId;\nconst transcript = msg.transcript;\nconst recordingUrl = msg.recordingUrl;\nconst duration = msg.durationSeconds;\n\nreturn {\n  json: {\n    leadId: leadId,\n    content: transcript,\n    summary: analysis.summary,\n    sentiment: analysis.sentiment,\n    interestLevel: analysis.interestLevel,\n    requirements: analysis.requirements || [],\n    insights: analysis.insights || [],\n    duration: duration,\n    recordingUrl: recordingUrl\n  }\n};"
+      },
+      "id": "0db2b174-8ebd-4e90-a144-654f7117dec7",
+      "name": "Parse Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://quixotic-dachshund-394.convex.site/webhook/transcript",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "5c78550c-95a8-4b87-9564-14c1bc61504e",
+      "name": "Save to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1184,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "10541afe-36af-4e73-a570-46c7026da483",
+      "name": "Respond to Vapi",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        672,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Analyze this interior design consultation call transcript and provide:\n1. A concise summary (2-3 sentences)\n2. Sentiment (positive, neutral, or negative)\n3. Interest level (high, medium, or low)\n4. Key requirements mentioned (as a list)\n5. Key insights about the customer (as a list)\n\nTranscript:\n{{ $json.body.message.transcript }}\n\nCall Ended Reason:\n{{ $json.body.message.endedReason }}\n\nRespond in JSON format with keys: summary, sentiment, interestLevel, requirements, insights"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        608,
+        160
+      ],
+      "id": "551bc284-ff6c-49cf-ab46-fe9711f64cf4",
+      "name": "Analyze with Gemini",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "UjewyZ4XRWJiorTJ",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New Lead Webhook": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Trigger Vapi Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Vapi Call": {
+      "main": [
+        [
+          {
+            "node": "Update Convex - Call Initiated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vapi Call Ended Webhook": {
+      "main": [
+        [
+          {
+            "node": "If Call Ended",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Call Ended": {
+      "main": [
+        [
+          {
+            "node": "Analyze with Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Vapi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Analysis": {
+      "main": [
+        [
+          {
+            "node": "Save to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze with Gemini": {
+      "main": [
+        [
+          {
+            "node": "Parse Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "--"
+  }
+}
